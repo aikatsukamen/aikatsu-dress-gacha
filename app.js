@@ -3,7 +3,6 @@
 // ===== 設定 =====
 const DATA_BASE = 'https://aikatsukamen.github.io/aikatsu-card-data';
 const STORAGE_KEY = 'aikatsu-coord-gacha:works';
-const HASHTAG = 'アイカツコーデガチャ';
 // カテゴリ情報が無く、部位で引けない作品（選択肢にも出さない）
 const NO_CATEGORY_WORKS = new Set(['アイカツプラネット！']);
 // 表示順
@@ -217,16 +216,16 @@ function renderResult(result) {
 
   const items = isTB
     ? [
-        { label: CAT.TB, card: top, span2: true },
-        { label: SLOT_LABELS[2], card: shoes },
-        { label: SLOT_LABELS[3], card: acc },
-      ]
+      { label: CAT.TB, card: top, span2: true },
+      { label: SLOT_LABELS[2], card: shoes },
+      { label: SLOT_LABELS[3], card: acc },
+    ]
     : [
-        { label: SLOT_LABELS[0], card: top },
-        { label: SLOT_LABELS[1], card: bottom },
-        { label: SLOT_LABELS[2], card: shoes },
-        { label: SLOT_LABELS[3], card: acc },
-      ];
+      { label: SLOT_LABELS[0], card: top },
+      { label: SLOT_LABELS[1], card: bottom },
+      { label: SLOT_LABELS[2], card: shoes },
+      { label: SLOT_LABELS[3], card: acc },
+    ];
 
   items.forEach((it, i) => {
     const el = document.createElement('div');
@@ -274,9 +273,12 @@ function renderResult(result) {
 
   leaveInitialMode();
   $('result').hidden = false;
-  $('tweet').hidden = false;
+  // いったんツイートは出さないこととする
+  // $('tweet').hidden = false;
   $('copy').hidden = false;
-  $('result').dataset.names = JSON.stringify(items.filter((it) => it.card).map((it) => `${it.label}：${it.card.name}`));
+  $('result').dataset.parts = JSON.stringify(
+    items.filter((it) => it.card).map((it) => ({ label: it.label, name: it.card.name })),
+  );
   $('result').dataset.messages = JSON.stringify(messages);
   $('result').dataset.total = totalText;
 }
@@ -347,13 +349,67 @@ function buildShareUrl(result) {
   return url.toString();
 }
 
+// X の文字数カウント（twitter-text の重み付け）。上限 280、URL は長さによらず 23
+const X_MAX = 280;
+const X_URL_LENGTH = 23;
+const X_LIGHT_RANGES = [
+  [0x0000, 0x10ff],
+  [0x2000, 0x200d],
+  [0x2010, 0x201f],
+  [0x2032, 0x2037],
+];
+
+/** X の数え方での文字数（全角などは 2、半角は 1） */
+function xWeightedLength(text) {
+  let n = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    n += X_LIGHT_RANGES.some(([a, b]) => cp >= a && cp <= b) ? 1 : 2;
+  }
+  return n;
+}
+
+/**
+ * 投稿本文を作る。url パラメータの分を差し引いた残りに収まるよう、
+ * 見出しの短縮 → 部位名の省略 → 長いカード名の切り詰め の順で削る
+ */
+function buildTweetText(parts, messages, total) {
+  // url は X 側で本文の後ろに半角スペース区切りで付く
+  const budget = X_MAX - (1 + X_URL_LENGTH);
+  const fits = (t) => xWeightedLength(t) <= budget;
+  const compose = (title, withLabel, names) =>
+    [title, ...parts.map((p, i) => (withLabel ? `${p.label}：${names[i]}` : names[i])), total, ...messages]
+      .filter(Boolean)
+      .join('\n');
+
+  const names = parts.map((p) => p.name);
+  const candidates = [
+    compose('アイカツ！コーデガチャの結果はこちら！', true, names),
+    compose('コーデガチャの結果！', true, names),
+    compose('コーデガチャの結果！', false, names),
+  ];
+  for (const t of candidates) if (fits(t)) return t;
+
+  // 長いカード名から1文字ずつ削って「…」を付ける
+  const cut = [...names];
+  while (!fits(compose('コーデガチャの結果！', false, cut))) {
+    let longest = 0;
+    cut.forEach((n, i) => {
+      if ([...n].length > [...cut[longest]].length) longest = i;
+    });
+    const chars = [...cut[longest].replace(/…$/, '')];
+    if (chars.length <= 1) break;
+    cut[longest] = chars.slice(0, -1).join('') + '…';
+  }
+  return compose('コーデガチャの結果！', false, cut);
+}
+
 function tweet() {
-  const names = JSON.parse($('result').dataset.names || '[]');
+  const parts = JSON.parse($('result').dataset.parts || '[]');
   const messages = JSON.parse($('result').dataset.messages || '[]');
   const total = $('result').dataset.total || '';
-  const text = ['アイカツ！コーデガチャの結果はこちら！', ...names, total, ...messages, '', `#${HASHTAG}`].join('\n');
-  const intent = new URL('https://twitter.com/intent/tweet');
-  intent.searchParams.set('text', text);
+  const intent = new URL('https://x.com/intent/tweet');
+  intent.searchParams.set('text', buildTweetText(parts, messages, total));
   intent.searchParams.set('url', location.href);
   window.open(intent.toString(), '_blank', 'noopener');
 }

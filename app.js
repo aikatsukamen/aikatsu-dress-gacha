@@ -153,6 +153,7 @@ function updateDrawButton() {
   const n = getEnabled().size;
   btn.disabled = n === 0;
   btn.textContent = n === 0 ? '作品を選んでね' : 'ガチャを引く！';
+  $('works-open').textContent = `作品 ${n}/${works.length}`;
 }
 
 // ===== ガチャ =====
@@ -241,24 +242,15 @@ function renderResult(result) {
       const img = document.createElement('img');
       img.src = it.card.image;
       img.alt = it.card.name;
-      img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
       wrap.append(img);
-      const name = document.createElement('div');
+      wrap.addEventListener('click', () => openDetail(it.card));
+      const name = document.createElement('button');
+      name.type = 'button';
       name.className = 'name';
       name.textContent = it.card.name;
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      meta.textContent = [
-        it.card.series,
-        it.card.card_id,
-        it.card.rarity,
-        it.card.brand,
-        `AP ${it.card.appeal ?? '-'}`,
-      ]
-        .filter(Boolean)
-        .join(' / ');
-      el.append(wrap, name, meta);
+      name.addEventListener('click', () => openDetail(it.card));
+      el.append(wrap, name);
     } else {
       el.append(document.createTextNode('なし'));
     }
@@ -280,10 +272,47 @@ function renderResult(result) {
   const totalText = buildTotalText(drawn);
   $('total').textContent = totalText;
 
+  leaveInitialMode();
   $('result').hidden = false;
+  $('tweet').hidden = false;
+  $('copy').hidden = false;
   $('result').dataset.names = JSON.stringify(items.filter((it) => it.card).map((it) => `${it.label}：${it.card.name}`));
   $('result').dataset.messages = JSON.stringify(messages);
   $('result').dataset.total = totalText;
+}
+
+/** 初期表示を終え、作品パネルをダイアログへ移す */
+function leaveInitialMode() {
+  if (!document.body.classList.contains('is-initial')) return;
+  document.body.classList.remove('is-initial');
+  $('works-dialog').insertBefore($('works-panel'), $('works-close'));
+}
+
+/** カード詳細ダイアログを開く */
+function openDetail(card) {
+  $('detail-img').src = card.image;
+  $('detail-img').alt = card.name;
+  $('detail-name').textContent = card.name;
+  const rows = [
+    ['弾', card.series],
+    ['番号', card.card_id],
+    ['部位', card.category],
+    ['レアリティ', card.rarity],
+    ['タイプ', card.type],
+    ['ブランド', card.brand],
+    ['アピール', card.appeal ?? '-'],
+  ];
+  const dl = $('detail-meta');
+  dl.innerHTML = '';
+  for (const [k, v] of rows) {
+    if (v === null || v === undefined || v === '') continue;
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    dl.append(dt, dd);
+  }
+  $('detail').showModal();
 }
 
 /** 組み合わせメッセージ。2枚以上で、全カードのタイプ／ブランドが一致したら出す */
@@ -363,6 +392,18 @@ async function init() {
   $('draw').addEventListener('click', draw);
   $('tweet').addEventListener('click', tweet);
   $('copy').addEventListener('click', copyLink);
+  $('works-open').addEventListener('click', () => $('works-dialog').showModal());
+  $('works-close').addEventListener('click', () => $('works-dialog').close());
+  $('detail-close').addEventListener('click', () => $('detail').close());
+  // ダイアログの枠の外（背景）をタップしたら閉じる
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) dialog.close();
+    });
+  }
   try {
     index = await fetchJson('index.json');
     works = buildWorks(index);

@@ -11,43 +11,49 @@
     <meta name="twitter:card" content="summary" />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body class="is-initial">
     <header>
       <h1>アイカツ！コーデガチャ</h1>
     </header>
 
     <main>
       <section id="works-panel">
-        <details id="works-details" open>
-          <summary>対象作品</summary>
-          <div id="works"></div>
-          <label class="opt"><input type="checkbox" id="opt-accessory" checked /> アクセサリーも引く</label>
-        </details>
+        <div class="dialog-title">対象作品</div>
+        <div id="works"></div>
+        <label class="opt"><input type="checkbox" id="opt-accessory" checked /> アクセサリーも引く</label>
       </section>
 
-      <section id="action">
+      <section id="controls">
+        <button id="works-open" type="button">作品</button>
         <button id="draw" disabled>読み込み中…</button>
+        <button id="tweet" type="button" hidden>ツイート</button>
+        <button id="copy" type="button" hidden>リンク</button>
       </section>
-
       <p id="status" role="status"></p>
 
       <section id="result" hidden>
         <div id="message" hidden></div>
         <div id="total"></div>
         <div id="slots"></div>
-        <div id="share">
-          <button id="tweet">結果をツイート</button>
-          <button id="copy">リンクをコピー</button>
-        </div>
       </section>
     </main>
 
     <footer>
-      <p>
-        データ: <a href="https://github.com/aikatsukamen/aikatsu-card-data" target="_blank" rel="noopener">aikatsu-card-data</a>
-        ／ ファンメイドの非公式サイトです。カード画像・テキストの著作権は権利者に帰属します。
-      </p>
+      データ: <a href="https://github.com/aikatsukamen/aikatsu-card-data" target="_blank" rel="noopener">aikatsu-card-data</a>
+      ／ 非公式ファンメイド。画像・テキストの著作権は権利者に帰属します。
     </footer>
+
+    <!-- 結果表示後は #works-panel をここへ移す -->
+    <dialog id="works-dialog">
+      <button id="works-close" class="dialog-close" type="button">閉じる</button>
+    </dialog>
+
+    <dialog id="detail">
+      <img id="detail-img" alt="" referrerpolicy="no-referrer" />
+      <div id="detail-name"></div>
+      <dl id="detail-meta"></dl>
+      <button id="detail-close" class="dialog-close" type="button">閉じる</button>
+    </dialog>
 
     <script src="app.js"></script>
   </body>

@@ -1,0 +1,380 @@
+'use strict';
+
+// ===== 設定 =====
+const DATA_BASE = 'https://aikatsukamen.github.io/aikatsu-card-data';
+const STORAGE_KEY = 'aikatsu-coord-gacha:works';
+const HASHTAG = 'アイカツコーデガチャ';
+// カテゴリ情報が無く、部位で引けない作品
+const NO_CATEGORY_WORKS = new Set(['アイカツプラネット！']);
+// 表示順
+const WORK_ORDER = ['アイカツ！', 'アイカツスターズ！', 'アイカツフレンズ！', 'アイカツオンパレード！', 'アイカツプラネット！', 'アイカツ！アンコール'];
+
+const CAT = {
+  TOPS: 'トップス',
+  BOTTOMS: 'ボトムス',
+  TB: 'トップス＆ボトムス',
+  SHOES: 'シューズ',
+  ACC: 'アクセサリー',
+};
+const SLOT_LABELS = ['トップス', 'ボトムス', 'シューズ', 'アクセサリー'];
+
+// ===== 状態 =====
+let index = null; // index.json
+let works = []; // [{ name, versions: [vid] }]
+const versionCache = new Map(); // vid -> Promise<card[]>
+
+const $ = (id) => document.getElementById(id);
+
+// ===== データ読み込み =====
+async function fetchJson(path) {
+  const res = await fetch(`${DATA_BASE}/${path}`);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+/** index.json から作品→弾の一覧を作る。work が空の弾は同じ作品番号(先頭3桁)の作品に寄せる */
+function buildWorks(idx) {
+  const map = new Map();
+  const prefixToWork = new Map();
+  const orphans = [];
+  for (const f of idx.files) {
+    if (f.kind !== 'cards') continue;
+    if (f.work) {
+      if (!map.has(f.work)) map.set(f.work, []);
+      map.get(f.work).push(f.version_id);
+      prefixToWork.set(f.version_id.slice(0, 3), f.work);
+    } else {
+      orphans.push(f.version_id);
+    }
+  }
+  for (const vid of orphans) {
+    const w = prefixToWork.get(vid.slice(0, 3));
+    if (w) map.get(w).push(vid);
+  }
+  const list = [...map.entries()].map(([name, versions]) => ({ name, versions }));
+  list.sort((a, b) => {
+    const ia = WORK_ORDER.indexOf(a.name);
+    const ib = WORK_ORDER.indexOf(b.name);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return list;
+}
+
+/**
+ * 弾の JSON を読み、ガチャ用に整形する。
+ * - パラレルは除外
+ * - 同じ card_id・同じ画像の重複は1枚にまとめる
+ * - 同じ card_id で画像が違うものは key に ~n を付けて区別する
+ */
+function loadVersion(vid) {
+  if (!versionCache.has(vid)) {
+    const p = fetchJson(`v/${vid}.json`).then((d) => {
+      const seen = new Set();
+      const ordinal = new Map();
+      const cards = [];
+      for (const c of d.cards) {
+        if (c.is_parallel) continue;
+        const dupKey = `${c.card_id}\t${c.image_card || ''}`;
+        if (seen.has(dupKey)) continue;
+        seen.add(dupKey);
+        const n = ordinal.get(c.card_id) || 0;
+        ordinal.set(c.card_id, n + 1);
+        cards.push({
+          key: `${vid}~${c.card_id}${n ? `~${n}` : ''}`,
+          vid,
+          card_id: c.card_id,
+          name: c.name,
+          category: c.category,
+          rarity: c.rarity,
+          type: c.type || null,
+          brand: c.brand,
+          appeal: typeof c.appeal_point === 'number' ? c.appeal_point : null,
+          image: c.image_card,
+          series: [d.work, d.series_title].filter(Boolean).join(' '),
+        });
+      }
+      return cards;
+    });
+    p.catch(() => versionCache.delete(vid));
+    versionCache.set(vid, p);
+  }
+  return versionCache.get(vid);
+}
+
+// ===== 作品選択 =====
+function loadEnabled() {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    if (s) return new Set(JSON.parse(s));
+  } catch (e) {
+    /* ignore */
+  }
+  return null;
+}
+
+function saveEnabled(set) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function getEnabled() {
+  return new Set([...document.querySelectorAll('#works input:checked')].map((el) => el.value));
+}
+
+function renderWorks() {
+  const saved = loadEnabled();
+  const box = $('works');
+  box.innerHTML = '';
+  for (const w of works) {
+    const disabled = NO_CATEGORY_WORKS.has(w.name);
+    const label = document.createElement('label');
+    label.className = 'work' + (disabled ? ' disabled' : '');
+    if (disabled) label.title = '部位の情報が無いため対象外';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = w.name;
+    input.disabled = disabled;
+    input.checked = !disabled && (saved ? saved.has(w.name) : true);
+    label.classList.toggle('on', input.checked);
+    input.addEventListener('change', () => {
+      label.classList.toggle('on', input.checked);
+      saveEnabled(getEnabled());
+      updateDrawButton();
+    });
+    label.append(input, document.createTextNode(w.name));
+    box.append(label);
+  }
+}
+
+function updateDrawButton() {
+  const btn = $('draw');
+  const n = getEnabled().size;
+  btn.disabled = n === 0;
+  btn.textContent = n === 0 ? '作品を選んでね' : 'ガチャを引く！';
+}
+
+// ===== ガチャ =====
+const pick = (arr) => (arr.length ? arr[Math.floor(Math.random() * arr.length)] : null);
+
+async function buildPools(enabled) {
+  const vids = works.filter((w) => enabled.has(w.name)).flatMap((w) => w.versions);
+  let done = 0;
+  setStatus(`カードを読み込み中… (0/${vids.length})`);
+  const lists = await Promise.all(
+    vids.map((v) =>
+      loadVersion(v).then((cards) => {
+        done++;
+        setStatus(`カードを読み込み中… (${done}/${vids.length})`);
+        return cards;
+      }),
+    ),
+  );
+  const pools = { [CAT.TOPS]: [], [CAT.BOTTOMS]: [], [CAT.TB]: [], [CAT.SHOES]: [], [CAT.ACC]: [] };
+  for (const cards of lists) {
+    for (const c of cards) {
+      if (pools[c.category]) pools[c.category].push(c);
+    }
+  }
+  return pools;
+}
+
+async function draw() {
+  const btn = $('draw');
+  btn.disabled = true;
+  try {
+    const pools = await buildPools(getEnabled());
+    // トップス枠は トップス と トップス＆ボトムス から1枚。トップス＆ボトムスならボトムスは引かない
+    const top = pick([...pools[CAT.TOPS], ...pools[CAT.TB]]);
+    const isTB = top && top.category === CAT.TB;
+    const bottom = isTB ? null : pick(pools[CAT.BOTTOMS]);
+    const shoes = pick(pools[CAT.SHOES]);
+    const acc = $('opt-accessory').checked ? pick(pools[CAT.ACC]) : null;
+    const result = [top, bottom, shoes, acc];
+    setStatus('');
+    renderResult(result);
+    history.replaceState(null, '', buildShareUrl(result));
+  } catch (e) {
+    console.error(e);
+    setStatus('読み込みに失敗しました。時間をおいて再度お試しください。');
+  } finally {
+    updateDrawButton();
+  }
+}
+
+// ===== 表示 =====
+function setStatus(msg) {
+  $('status').textContent = msg;
+}
+
+function renderResult(result) {
+  const [top, bottom, shoes, acc] = result;
+  const slots = $('slots');
+  slots.innerHTML = '';
+  const isTB = top && top.category === CAT.TB;
+
+  const items = isTB
+    ? [
+        { label: CAT.TB, card: top, span2: true },
+        { label: SLOT_LABELS[2], card: shoes },
+        { label: SLOT_LABELS[3], card: acc },
+      ]
+    : [
+        { label: SLOT_LABELS[0], card: top },
+        { label: SLOT_LABELS[1], card: bottom },
+        { label: SLOT_LABELS[2], card: shoes },
+        { label: SLOT_LABELS[3], card: acc },
+      ];
+
+  items.forEach((it, i) => {
+    const el = document.createElement('div');
+    el.className = 'slot' + (it.span2 ? ' span2' : '') + (it.card ? '' : ' empty');
+    el.style.animationDelay = `${i * 0.12}s`;
+    const label = document.createElement('div');
+    label.className = 'label';
+    label.textContent = it.label;
+    el.append(label);
+    if (it.card) {
+      const wrap = document.createElement('div');
+      wrap.className = 'imgwrap';
+      const img = document.createElement('img');
+      img.src = it.card.image;
+      img.alt = it.card.name;
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      wrap.append(img);
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = it.card.name;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = [
+        it.card.series,
+        it.card.card_id,
+        it.card.rarity,
+        it.card.brand,
+        `AP ${it.card.appeal ?? '-'}`,
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      el.append(wrap, name, meta);
+    } else {
+      el.append(document.createTextNode('なし'));
+    }
+    slots.append(el);
+  });
+
+  const drawn = items.map((it) => it.card).filter(Boolean);
+
+  const messages = buildMessages(drawn);
+  const msgBox = $('message');
+  msgBox.innerHTML = '';
+  for (const m of messages) {
+    const p = document.createElement('p');
+    p.textContent = m;
+    msgBox.append(p);
+  }
+  msgBox.hidden = messages.length === 0;
+
+  const totalText = buildTotalText(drawn);
+  $('total').textContent = totalText;
+
+  $('result').hidden = false;
+  $('result').dataset.names = JSON.stringify(items.filter((it) => it.card).map((it) => `${it.label}：${it.card.name}`));
+  $('result').dataset.messages = JSON.stringify(messages);
+  $('result').dataset.total = totalText;
+}
+
+/** 組み合わせメッセージ。2枚以上で、全カードのタイプ／ブランドが一致したら出す */
+function buildMessages(cards) {
+  const messages = [];
+  if (cards.length < 2) return messages;
+  const sameValue = (key) => {
+    const v = cards[0][key];
+    return v && cards.every((c) => c[key] === v) ? v : null;
+  };
+  const type = sameValue('type');
+  if (type) messages.push(`${type}コーデだね！`);
+  const brand = sameValue('brand');
+  if (brand && brand !== 'ノーブランド') messages.push(`すごーい！${brand}のコーデだよ！`);
+  return messages;
+}
+
+/** アピールポイントの合計表示。数値でないカードがあれば「一部不明」を付ける */
+function buildTotalText(cards) {
+  const sum = cards.reduce((acc, c) => acc + (c.appeal ?? 0), 0);
+  const unknown = cards.some((c) => c.appeal === null);
+  return `アピールポイント合計：${sum.toLocaleString('ja-JP')}${unknown ? '（一部不明）' : ''}`;
+}
+
+// ===== 共有 =====
+function buildShareUrl(result) {
+  const r = result.map((c) => (c ? c.key : '-')).join(',');
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('r', r);
+  return url.toString();
+}
+
+function tweet() {
+  const names = JSON.parse($('result').dataset.names || '[]');
+  const messages = JSON.parse($('result').dataset.messages || '[]');
+  const total = $('result').dataset.total || '';
+  const text = ['アイカツ！コーデガチャの結果はこちら！', ...names, total, ...messages, '', `#${HASHTAG}`].join('\n');
+  const intent = new URL('https://twitter.com/intent/tweet');
+  intent.searchParams.set('text', text);
+  intent.searchParams.set('url', location.href);
+  window.open(intent.toString(), '_blank', 'noopener');
+}
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    setStatus('リンクをコピーしました');
+  } catch (e) {
+    setStatus('コピーできませんでした');
+  }
+}
+
+/** ?r=... から結果を復元する */
+async function restoreFromUrl() {
+  const r = new URLSearchParams(location.search).get('r');
+  if (!r) return;
+  const keys = r.split(',');
+  if (keys.length !== 4) return;
+  const vids = [...new Set(keys.filter((k) => k !== '-').map((k) => k.split('~')[0]))];
+  const known = new Set(index.files.filter((f) => f.kind === 'cards').map((f) => f.version_id));
+  if (vids.some((v) => !known.has(v))) {
+    setStatus('共有された結果を読み込めませんでした');
+    return;
+  }
+  setStatus('共有された結果を読み込み中…');
+  const all = (await Promise.all(vids.map(loadVersion))).flat();
+  const byKey = new Map(all.map((c) => [c.key, c]));
+  const result = keys.map((k) => (k === '-' ? null : byKey.get(k) || null));
+  setStatus('');
+  renderResult(result);
+}
+
+// ===== 初期化 =====
+async function init() {
+  $('draw').addEventListener('click', draw);
+  $('tweet').addEventListener('click', tweet);
+  $('copy').addEventListener('click', copyLink);
+  try {
+    index = await fetchJson('index.json');
+    works = buildWorks(index);
+    renderWorks();
+    updateDrawButton();
+    await restoreFromUrl();
+  } catch (e) {
+    console.error(e);
+    setStatus('データの読み込みに失敗しました');
+    $('draw').textContent = '読み込み失敗';
+  }
+}
+
+init();

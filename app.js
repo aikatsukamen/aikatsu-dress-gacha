@@ -62,6 +62,16 @@ function buildWorks(idx) {
 }
 
 /**
+ * アピールポイント。appeal_point を優先し、数値でなければ（'-' 等）appeal_point_plus を使う。
+ * どちらも数値でなければ null（不明）
+ */
+function toAppeal(c) {
+  if (typeof c.appeal_point === 'number') return c.appeal_point;
+  if (typeof c.appeal_point_plus === 'number') return c.appeal_point_plus;
+  return null;
+}
+
+/**
  * 弾の JSON を読み、ガチャ用に整形する。
  * - パラレルは除外
  * - 同じ card_id・同じ画像の重複は1枚にまとめる
@@ -89,7 +99,7 @@ function loadVersion(vid) {
           rarity: c.rarity,
           type: c.type || null,
           brand: c.brand,
-          appeal: typeof c.appeal_point === 'number' ? c.appeal_point : null,
+          appeal: toAppeal(c),
           image: c.image_card,
           series: [d.work, d.series_title].filter(Boolean).join(' '),
         });

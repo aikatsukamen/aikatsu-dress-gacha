@@ -4,10 +4,10 @@
 const DATA_BASE = 'https://aikatsukamen.github.io/aikatsu-card-data';
 const STORAGE_KEY = 'aikatsu-coord-gacha:works';
 const HASHTAG = 'アイカツコーデガチャ';
-// カテゴリ情報が無く、部位で引けない作品
+// カテゴリ情報が無く、部位で引けない作品（選択肢にも出さない）
 const NO_CATEGORY_WORKS = new Set(['アイカツプラネット！']);
 // 表示順
-const WORK_ORDER = ['アイカツ！', 'アイカツスターズ！', 'アイカツフレンズ！', 'アイカツオンパレード！', 'アイカツプラネット！', 'アイカツ！アンコール'];
+const WORK_ORDER = ['アイカツ！', 'アイカツスターズ！', 'アイカツフレンズ！', 'アイカツオンパレード！', 'アイカツ！アンコール'];
 
 const CAT = {
   TOPS: 'トップス',
@@ -51,7 +51,9 @@ function buildWorks(idx) {
     const w = prefixToWork.get(vid.slice(0, 3));
     if (w) map.get(w).push(vid);
   }
-  const list = [...map.entries()].map(([name, versions]) => ({ name, versions }));
+  const list = [...map.entries()]
+    .filter(([name]) => !NO_CATEGORY_WORKS.has(name))
+    .map(([name, versions]) => ({ name, versions }));
   list.sort((a, b) => {
     const ia = WORK_ORDER.indexOf(a.name);
     const ib = WORK_ORDER.indexOf(b.name);
@@ -129,15 +131,12 @@ function renderWorks() {
   const box = $('works');
   box.innerHTML = '';
   for (const w of works) {
-    const disabled = NO_CATEGORY_WORKS.has(w.name);
     const label = document.createElement('label');
-    label.className = 'work' + (disabled ? ' disabled' : '');
-    if (disabled) label.title = '部位の情報が無いため対象外';
+    label.className = 'work';
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = w.name;
-    input.disabled = disabled;
-    input.checked = !disabled && (saved ? saved.has(w.name) : true);
+    input.checked = saved ? saved.has(w.name) : true;
     label.classList.toggle('on', input.checked);
     input.addEventListener('change', () => {
       label.classList.toggle('on', input.checked);

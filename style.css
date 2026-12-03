@@ -72,12 +72,6 @@ main {
   color: #fff;
 }
 
-.work.disabled {
-  border-color: #ccc;
-  color: #aaa;
-  cursor: not-allowed;
-}
-
 .opt {
   font-size: 0.9rem;
 }

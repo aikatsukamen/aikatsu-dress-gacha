@@ -170,19 +170,25 @@ main {
   --extra: 44px;
 }
 
-/* スマホ: 2列×2段 */
+/*
+ * カードは全部同じ幅で、折り返して中央寄せ。
+ * スマホ: 2列×2段（トップス＆ボトムスのときは 2枚＋1枚）
+ * PC: 4列×1段（トップス＆ボトムスのときは 3枚）
+ */
 #slots {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
   gap: var(--gap);
   width: min(100cqw, (100cqh - 2 * var(--extra) - var(--gap)) * 5 / 7 + var(--gap));
+  --cols: 2;
 }
 
-/* PC: 4列×1段 */
 @media (min-width: 720px) {
   #slots {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     width: min(100cqw, (100cqh - var(--extra)) * 5 / 7 * 4 + 3 * var(--gap));
+    --cols: 4;
   }
 }
 
@@ -193,12 +199,8 @@ main {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  width: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols));
   animation: pop 0.35s ease-out both;
-}
-
-.slot.span2 {
-  grid-column: span 2;
 }
 
 .slot .label {
@@ -218,12 +220,6 @@ main {
   aspect-ratio: 5 / 7;
   position: relative;
   cursor: pointer;
-}
-
-/* トップス＆ボトムスは2列分の枠の中央に、1列分の大きさで出す */
-.slot.span2 .imgwrap {
-  width: calc((100% - var(--gap)) / 2);
-  margin: 0 auto;
 }
 
 .slot img {

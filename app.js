@@ -216,7 +216,7 @@ function renderResult(result) {
 
   const items = isTB
     ? [
-      { label: CAT.TB, card: top, span2: true },
+      { label: CAT.TB, card: top },
       { label: SLOT_LABELS[2], card: shoes },
       { label: SLOT_LABELS[3], card: acc },
     ]
@@ -229,7 +229,7 @@ function renderResult(result) {
 
   items.forEach((it, i) => {
     const el = document.createElement('div');
-    el.className = 'slot' + (it.span2 ? ' span2' : '') + (it.card ? '' : ' empty');
+    el.className = 'slot' + (it.card ? '' : ' empty');
     el.style.animationDelay = `${i * 0.12}s`;
     const label = document.createElement('div');
     label.className = 'label';
